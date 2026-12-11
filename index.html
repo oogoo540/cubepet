@@ -20,6 +20,8 @@
 <style>
   html, body { margin:0; height:100%; overflow:hidden; color:#3A3340; font-family:'Pretendard', system-ui, sans-serif;
     background:linear-gradient(#BFDDF0 0%, #E9EEF3 55%, #F1EEF6 100%); -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+  /* 세로로 들고 있으면 화면 전체를 90° 돌려서 가로처럼 쓴다 (회전 잠금을 안 풀어도 됨) — 크기·돌리기는 layout()이 정한다 */
+  body { transform-origin:0 0; }
   canvas { display:block; touch-action:none; }
   ::selection { background:#E8B64C; color:#3A3340; }
   /* 1인칭에선 제목이 지붕·나무 위에 놓여 안 읽힌다 → 흰 알약 안에 */
@@ -60,17 +62,6 @@
   #tools button[aria-pressed=true] { background:#3A3340; color:#fff; }
   @media (prefers-reduced-motion:reduce) { #tools button { transition:opacity .12s; } }
   body:not(.fp) #bag, body:not(.fp) #tools, body:not(.fp) #let { display:none !important; }
-  /* 이 게임은 가로 화면만 — 세로면 돌려 달라는 화면을 덮는다 */
-  #turn { position:fixed; inset:0; z-index:5; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px;
-    background:#F1EEF6; text-align:center; padding:24px; }
-  body:not(.wide) #turn { display:flex; }
-  #turn .phone { width:46px; height:78px; border:4px solid #3A3340; border-radius:10px; animation:turn 2.4s ease-in-out infinite; }
-  @keyframes turn { 0%, 25% { transform:rotate(0); } 55%, 100% { transform:rotate(-90deg); } }
-  @media (prefers-reduced-motion:reduce) { #turn .phone { animation:none; transform:rotate(-90deg); } }
-  #turn b { font-size:18px; }
-  #turn p { margin:0; font-size:14px; opacity:.8; }
-  #turn button { height:44px; border-radius:999px; padding:0 18px; font-size:14px; background:#fff; }
-  #turn button.main { background:#3A3340; color:#fff; font-weight:700; }
   /* 홈 화면에 추가: 앱으로 안 열었을 때만. 위에서 보기 오른쪽 위(모드 버튼 아래) + 세로 화면 안내 아래 */
   .add-home { display:inline-flex; align-items:center; gap:6px; height:40px; border-radius:999px; background:#fff; font-size:13px; font-weight:700; padding:0 14px 0 11px; }
   .add-home svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
@@ -95,7 +86,6 @@
 <button id="mode"></button>
 <button id="addHome" class="add-home" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>홈 화면에 추가</button>
 <div id="iosAdd" hidden><div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/></svg><p>공유 버튼 → <b>홈 화면에 추가</b></p><button>닫기</button></div></div>
-<div id="turn" role="dialog" aria-label="가로로 돌려 주세요"><div class="phone" aria-hidden="true"></div><b>폰을 가로로 돌려 주세요</b><button class="main" id="lock">가로로 보기</button><button id="addHome2" class="add-home" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M12 8.5v7M8.5 12h7"/></svg>홈 화면에 추가</button></div>
 <div id="tag" hidden></div>
 <button id="pat" hidden><span>쓰다듬기</span><small></small><kbd>E</kbd></button>
 <button id="let" hidden>놓아주기</button>
@@ -120,13 +110,27 @@ import { createFpPlay, TOOLS } from './samples/fp-play.js';
 
 window.__started = true;
 const params = new URLSearchParams(location.search);
+// ---- 화면 크기: 세로로 들고 있으면 몸통(body)을 90° 돌려 가로 화면처럼 ----
+const scr = { w:innerWidth, h:innerHeight, rot:false };
+function layout() {
+  scr.rot = innerHeight > innerWidth;
+  scr.w = scr.rot ? innerHeight : innerWidth; scr.h = scr.rot ? innerWidth : innerHeight;
+  Object.assign(document.body.style, { width:`${scr.w}px`, height:`${scr.h}px`, transform:scr.rot ? `translate(${innerWidth}px, 0) rotate(90deg)` : '' });
+}
+layout();
+// 터치·마우스 좌표도 돌린 화면 기준으로 바꿔 준다 (조이스틱·둘러보기·OrbitControls 모두 이 값을 쓴다)
+for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, e => {
+  if (!scr.rot) return;
+  const x = e.clientY, y = innerWidth - e.clientX;
+  Object.defineProperties(e, { clientX:{ value:x }, clientY:{ value:y }, pageX:{ value:x }, pageY:{ value:y } });
+}, { capture:true });
 const isTouch = matchMedia('(pointer:coarse)').matches || params.has('touch');
 if (isTouch) document.body.classList.add('touch');
 
 // ---- 무대 ----
 const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
-renderer.setSize(innerWidth, innerHeight);
+renderer.setSize(scr.w, scr.h);
 renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.prepend(renderer.domElement);
 const canvas = renderer.domElement;
@@ -137,13 +141,14 @@ ortho.position.set(30, 27, 30);
 const fp = new THREE.PerspectiveCamera(70, 1, .05, 120);
 scene.add(fp);
 function fit() {
-  const aspect = innerWidth / innerHeight;
+  layout();
+  const aspect = scr.w / scr.h;
   const view = Math.max(30, 40 / aspect);            // 세로 폰에서도 한옥 전체가 처음엔 한눈에
   Object.assign(ortho, { left:-view * aspect / 2, right:view * aspect / 2, top:view / 2, bottom:-view / 2 });
   ortho.updateProjectionMatrix();
   // 1인칭 시야: 세로 폰은 좌우가 좁아 답답하다 → 좌우 시야를 64°쯤 확보하되, 위아래가 너무 휘지 않게 92°까지만
   fp.aspect = aspect; setFov();
-  renderer.setSize(innerWidth, innerHeight);
+  renderer.setSize(scr.w, scr.h);
 }
 // 1인칭 시야 — 가로 화면에서 좌우 96° (위아래는 75°까지)
 // 두 손가락으로 오므리면 넓게, 벌리면 좁게 (fovK)
@@ -155,15 +160,6 @@ function setFov() {
 }
 function clampF(v, a, b) { return Math.max(a, Math.min(b, v)); }
 fit(); addEventListener('resize', fit);
-// 이 게임은 가로 화면만 — 세로면 돌려 달라는 화면을 덮는다
-const wideCheck = () => document.body.classList.toggle('wide', innerWidth > innerHeight);
-wideCheck(); addEventListener('resize', wideCheck);
-// 안드로이드: 전체 화면 + 가로 고정이 된다. 아이폰 Safari는 막혀 있어서 직접 돌려야 한다
-async function lockLandscape() {
-  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); return true; }
-  catch { return false; }
-}
-document.getElementById('lock').onclick = async e => { if (!(await lockLandscape())) e.target.textContent = '화면 회전 잠금을 풀고 돌려 주세요'; };
 
 const controls = new OrbitControls(ortho, canvas);
 controls.target.set(1, 0, -2); ortho.zoom = 1.1; ortho.updateProjectionMatrix(); controls.enableDamping = true;
@@ -321,7 +317,8 @@ addEventListener('blur', () => keys.clear());
 const joy = { x:0, y:0, id:null }, joyEl = document.getElementById('joy'), knob = joyEl.firstElementChild;
 function joyMove(e) {
   const r = joyEl.getBoundingClientRect(), R = r.width / 2 - 14;
-  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const cx = scr.rot ? r.top + r.height / 2 : r.left + r.width / 2, cy = scr.rot ? innerWidth - (r.left + r.width / 2) : r.top + r.height / 2;   // 돌린 화면 기준 가운데
+  let dx = e.clientX - cx, dy = e.clientY - cy;
   const L = Math.hypot(dx, dy); if (L > R) { dx *= R / L; dy *= R / L; }
   knob.style.transform = `translate(${dx}px, ${dy}px)`; joy.x = dx / R; joy.y = -dy / R;
 }
@@ -358,7 +355,7 @@ addEventListener('pointermove', e => {
   if (!look || e.pointerId !== look.id || pinch) return;
   if (fpMode && play.tugging) { if (e.clientY - look.y > 2) play.pullImpulse(); look.x = e.clientX; look.y = e.clientY; return; }   // 터그 중엔 아래로 끌면 당기기
   if (fpMode) {
-    const k = 3.4 / Math.max(innerWidth, 320);
+    const k = 3.4 / Math.max(scr.w, 320);
     me.yaw -= (e.clientX - look.x) * k; me.lookAt = clock.elapsedTime; me.pitch = THREE.MathUtils.clamp(me.pitch - (e.clientY - look.y) * k, -1.1, .9);
   }
   look.x = e.clientX; look.y = e.clientY;
@@ -373,7 +370,7 @@ addEventListener('pointerup', lookEnd); addEventListener('pointercancel', lookEn
 // ---- 쓰다듬기 ----
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function petAt(e) {
-  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ndc.set(e.clientX / scr.w * 2 - 1, -(e.clientY / scr.h) * 2 + 1);
   ray.setFromCamera(ndc, fpMode ? fp : ortho);
   const hit = ray.intersectObjects(petMeshes, false)[0];
   if (!hit) return null;
@@ -436,7 +433,7 @@ modeBtn.onclick = () => setMode(!fpMode);
 {
   const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const btns = [document.getElementById('addHome'), document.getElementById('addHome2')], sheet = document.getElementById('iosAdd');
+  const btns = [document.getElementById('addHome')], sheet = document.getElementById('iosAdd');
   let prompt = null;
   const show = on => btns.forEach(b => { b.hidden = !on; });
   if (!standalone && ios) show(true);
@@ -543,7 +540,7 @@ function updateNear() {
   proj.copy(nearPet.root.position); proj.y += topOf(nearPet) + .12;
   proj.project(fp);
   tag.hidden = proj.z > 1;
-  tag.style.left = `${(proj.x + 1) / 2 * innerWidth}px`; tag.style.top = `${(1 - proj.y) / 2 * innerHeight}px`;
+  tag.style.left = `${(proj.x + 1) / 2 * scr.w}px`; tag.style.top = `${(1 - proj.y) / 2 * scr.h}px`;
 }
 
 // ---- 매 프레임 ----
