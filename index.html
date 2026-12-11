@@ -428,21 +428,27 @@ function setMode(on) {
 modeBtn.onclick = () => setMode(!fpMode);
 
 // ---- 홈 화면에 추가 ----
-// 안드로이드(Chrome): 브라우저가 설치할 수 있다고 알려 주면 버튼을 보이고, 누르면 설치 창을 띄운다.
-// 아이폰(Safari): 설치 창을 띄울 방법이 없어서, 누르면 공유 버튼 → 홈 화면에 추가 한 줄만 보여 준다.
+// 앱(홈 화면)으로 안 열었고 폰이면 늘 보인다. 누르면:
+//   안드로이드 Chrome이 설치 창을 줄 수 있으면 → 설치 창
+//   카카오톡·인스타 같은 앱 안 브라우저 → 바깥 브라우저로 열기 (카톡은 바로 열림)
+//   아이폰 Safari → '공유 → 홈 화면에 추가' 한 줄 / 그 밖의 안드로이드 → '메뉴 → 홈 화면에 추가' 한 줄
 {
+  const ua = navigator.userAgent;
   const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone;
-  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const btns = [document.getElementById('addHome')], sheet = document.getElementById('iosAdd');
+  const ios = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const kakao = /KAKAOTALK/i.test(ua), inApp = kakao || /Instagram|FBAN|FBAV|NAVER\(inapp|Line\/|DaumApps|everytimeApp/i.test(ua);
+  const btn = document.getElementById('addHome'), sheet = document.getElementById('iosAdd'), say = sheet.querySelector('p');
   let prompt = null;
-  const show = on => btns.forEach(b => { b.hidden = !on; });
-  if (!standalone && ios) show(true);
-  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; if (!standalone) show(true); });
-  addEventListener('appinstalled', () => { prompt = null; show(false); });
-  btns.forEach(b => b.addEventListener('click', async () => {
-    if (prompt) { prompt.prompt(); const r = await prompt.userChoice; if (r.outcome === 'accepted') show(false); prompt = null; }
-    else if (ios) sheet.hidden = false;
-  }));
+  btn.hidden = standalone || !isTouch;
+  addEventListener('beforeinstallprompt', e => { e.preventDefault(); prompt = e; if (!standalone) btn.hidden = false; });
+  addEventListener('appinstalled', () => { prompt = null; btn.hidden = true; });
+  btn.addEventListener('click', async () => {
+    if (prompt) { prompt.prompt(); const r = await prompt.userChoice; if (r.outcome === 'accepted') btn.hidden = true; prompt = null; return; }
+    if (kakao) { location.href = 'kakaotalk://web/openExternal?url=' + encodeURIComponent(location.href); return; }
+    say.innerHTML = inApp ? (ios ? '<b>⋯ 메뉴 → Safari로 열기</b>' : '<b>⋮ 메뉴 → 다른 브라우저로 열기</b>')
+      : ios ? '공유 버튼 → <b>홈 화면에 추가</b>' : '<b>⋮ 메뉴 → 홈 화면에 추가</b>';
+    sheet.hidden = false;
+  });
   sheet.addEventListener('click', () => { sheet.hidden = true; });
 }
 toolsEl.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', i === 0));
