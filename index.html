@@ -1,0 +1,551 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>펫스티커</title>
+<!-- 초안 샘플 — 본 앱과 분리. 폰 세로 화면 기준. js/ 모듈은 import만 한다. -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#F1EEF6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="펫스티커">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<style>
+  @font-face { font-family:'Pretendard'; font-weight:400; font-display:swap; src:url(vendor/pretendard/Pretendard-Regular.woff2) format('woff2'); }
+  @font-face { font-family:'Pretendard'; font-weight:700; font-display:swap; src:url(vendor/pretendard/Pretendard-Bold.woff2) format('woff2'); }
+</style>
+<style>
+  html, body { margin:0; height:100%; overflow:hidden; color:#3A3340; font-family:'Pretendard', system-ui, sans-serif;
+    background:linear-gradient(#BFDDF0 0%, #E9EEF3 55%, #F1EEF6 100%); -webkit-user-select:none; user-select:none; -webkit-tap-highlight-color:transparent; }
+  canvas { display:block; touch-action:none; }
+  ::selection { background:#E8B64C; color:#3A3340; }
+  /* 1인칭에선 제목이 지붕·나무 위에 놓여 안 읽힌다 → 흰 알약 안에 */
+  body.fp .title { background:#fff; border-radius:999px; padding:6px 14px 6px 12px; display:flex; align-items:baseline; gap:8px; }
+  body.fp .title b { display:inline; font-size:15px; }
+  body.fp .title span { font-size:12px; }
+  .title { position:fixed; left:16px; top:calc(12px + env(safe-area-inset-top)); pointer-events:none; }
+  .title b { display:block; font-size:20px; font-weight:700; }
+  .title span { font-size:13px; opacity:.8; }
+  button { font:inherit; color:inherit; border:0; cursor:pointer; }
+  button:focus-visible { outline:2px solid #6A5ACD; outline-offset:2px; }
+  #mode { position:fixed; right:14px; top:calc(12px + env(safe-area-inset-top)); height:44px; border-radius:999px; background:#fff; font-size:14px; font-weight:700; padding:0 18px; }
+  #tag { position:fixed; left:0; top:0; transform:translate(-50%, -100%); font-size:13px; font-weight:700; background:#fff; border-radius:999px; padding:4px 10px; pointer-events:none; }
+  #pat { position:fixed; right:18px; bottom:calc(28px + env(safe-area-inset-bottom)); min-width:96px; height:96px; border-radius:48px; background:#3A3340; color:#fff;
+    font-size:15px; font-weight:700; padding:0 18px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2px; }
+  #pat small { font-size:12px; font-weight:400; opacity:.8; }
+  #pat kbd { font:inherit; font-size:11px; opacity:.6; }
+  #joy { position:fixed; left:18px; bottom:calc(22px + env(safe-area-inset-bottom)); width:128px; height:128px; border-radius:50%; border:2px solid #ffffffcc; background:#3A334014; box-sizing:border-box; touch-action:none; }
+  #joy i { position:absolute; left:50%; top:50%; width:52px; height:52px; margin:-26px 0 0 -26px; border-radius:50%; background:#fff; }
+  body:not(.fp) #joy, body:not(.fp) #pat, [hidden] { display:none !important; }
+  body.touch #pat kbd { display:none; }
+  #pat.hold { background:#E8B64C; color:#3A3340; }
+  #pat:active { transform:scale(.96); }
+  #let { position:fixed; right:128px; bottom:calc(56px + env(safe-area-inset-bottom)); height:40px; border-radius:999px; background:#fff; font-size:13px; font-weight:700; padding:0 14px; }
+  /* 가방: 오른쪽 큰 버튼 위. 누르면 도구들이 큰 버튼 둘레로 부채꼴로 펼쳐지고, 고르면 다시 접힌다 */
+  #bag { position:fixed; right:22px; bottom:calc(136px + env(safe-area-inset-bottom)); width:48px; height:48px; border-radius:50%; background:#fff; display:grid; place-items:center; }
+  #bag svg, #tools svg { fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+  #bag > svg { width:24px; height:24px; }
+  #bag i { position:absolute; right:-4px; bottom:-4px; width:22px; height:22px; border-radius:50%; background:#3A3340; color:#fff; display:grid; place-items:center; }
+  #bag i svg { width:14px; height:14px; }
+  body.open #bag { background:#3A3340; color:#fff; }
+  #tools { position:fixed; right:calc(66px + env(safe-area-inset-right)); bottom:calc(76px + env(safe-area-inset-bottom)); width:0; height:0; z-index:2; }
+  #tools button { position:absolute; left:-29px; top:-29px; width:58px; height:58px; border-radius:50%; background:#fff; font-size:11px; font-weight:700;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:1px;
+    transform:translate(0, 0) scale(.4); opacity:0; pointer-events:none; transition:transform .24s cubic-bezier(.2, .8, .2, 1), opacity .16s; transition-delay:calc(var(--i) * 25ms); }
+  #tools button svg { width:22px; height:22px; }
+  body.open #tools button { transform:translate(var(--dx), var(--dy)) scale(1); opacity:1; pointer-events:auto; }
+  #tools button[aria-pressed=true] { background:#3A3340; color:#fff; }
+  @media (prefers-reduced-motion:reduce) { #tools button { transition:opacity .12s; } }
+  body:not(.fp) #bag, body:not(.fp) #tools, body:not(.fp) #let { display:none !important; }
+  /* 이 게임은 가로 화면만 — 세로면 돌려 달라는 화면을 덮는다 */
+  #turn { position:fixed; inset:0; z-index:5; display:none; flex-direction:column; align-items:center; justify-content:center; gap:14px;
+    background:#F1EEF6; text-align:center; padding:24px; }
+  body:not(.wide) #turn { display:flex; }
+  #turn .phone { width:46px; height:78px; border:4px solid #3A3340; border-radius:10px; animation:turn 2.4s ease-in-out infinite; }
+  @keyframes turn { 0%, 25% { transform:rotate(0); } 55%, 100% { transform:rotate(-90deg); } }
+  @media (prefers-reduced-motion:reduce) { #turn .phone { animation:none; transform:rotate(-90deg); } }
+  #turn b { font-size:18px; }
+  #turn p { margin:0; font-size:14px; opacity:.8; }
+  #turn button { height:44px; border-radius:999px; padding:0 18px; font-size:14px; background:#fff; }
+  #turn button.main { background:#3A3340; color:#fff; font-weight:700; }
+  #err { position:fixed; inset:0; display:none; place-items:center; font-size:15px; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.js",
+  "three/addons/": "./vendor/three/addons/" } }
+</script>
+</head>
+<body>
+<div class="title"><b>한옥 집</b></div>
+<button id="mode"></button>
+<div id="turn" role="dialog" aria-label="가로로 돌려 주세요"><div class="phone" aria-hidden="true"></div><b>폰을 가로로 돌려 주세요</b><button class="main" id="lock">가로로 보기</button></div>
+<div id="tag" hidden></div>
+<button id="pat" hidden><span>쓰다듬기</span><small></small><kbd>E</kbd></button>
+<button id="let" hidden>놓아주기</button>
+<button id="bag" aria-label="도구 고르기" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 8V6a3 3 0 0 1 6 0v2"/></svg><i></i></button>
+<div id="tools" role="toolbar" aria-label="손에 들 것"></div>
+<div id="joy" aria-hidden="true"><i></i></div>
+<div id="err">불러오지 못했어요. 앱을 다시 열어 주세요.</div>
+<script>
+  setTimeout(() => { if (!window.__started) document.getElementById('err').style.display = 'grid'; }, 3000);
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildHanok, H } from './samples/hanok.js';
+import { makePet } from './js/pet-builder.js';
+import { createBehavior } from './js/behavior.js';
+import { createNeeds } from './js/needs.js';
+import { box, canvasTex, rand } from './js/shapes.js';
+import { breedSpec } from './js/data.js';
+import { makeGirl, animateGirl, GIRL_HEIGHT } from './samples/girl.js';
+import { createFpPlay, TOOLS } from './samples/fp-play.js';
+
+window.__started = true;
+const params = new URLSearchParams(location.search);
+const isTouch = matchMedia('(pointer:coarse)').matches || params.has('touch');
+if (isTouch) document.body.classList.add('touch');
+
+// ---- 무대 ----
+const renderer = new THREE.WebGLRenderer({ antialias:true, alpha:true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5));
+renderer.setSize(innerWidth, innerHeight);
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+document.body.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+const scene = new THREE.Scene();
+
+const ortho = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 200);
+ortho.position.set(30, 27, 30);
+const fp = new THREE.PerspectiveCamera(70, 1, .05, 120);
+scene.add(fp);
+function fit() {
+  const aspect = innerWidth / innerHeight;
+  const view = Math.max(30, 40 / aspect);            // 세로 폰에서도 한옥 전체가 처음엔 한눈에
+  Object.assign(ortho, { left:-view * aspect / 2, right:view * aspect / 2, top:view / 2, bottom:-view / 2 });
+  ortho.updateProjectionMatrix();
+  // 1인칭 시야: 세로 폰은 좌우가 좁아 답답하다 → 좌우 시야를 64°쯤 확보하되, 위아래가 너무 휘지 않게 92°까지만
+  fp.aspect = aspect; setFov();
+  renderer.setSize(innerWidth, innerHeight);
+}
+// 1인칭 시야 — 가로 화면에서 좌우 96° (위아래는 75°까지)
+// 두 손가락으로 오므리면 넓게, 벌리면 좁게 (fovK)
+let fovK = 1;
+function setFov() {
+  const deg = Math.PI / 180, aspect = fp.aspect, hfov = 96 * fovK;   // 가로 화면 기준
+  fp.fov = clampF(2 * Math.atan(Math.tan(hfov / 2 * deg) / aspect) / deg, 40, 75);
+  fp.updateProjectionMatrix();
+}
+function clampF(v, a, b) { return Math.max(a, Math.min(b, v)); }
+fit(); addEventListener('resize', fit);
+// 이 게임은 가로 화면만 — 세로면 돌려 달라는 화면을 덮는다
+const wideCheck = () => document.body.classList.toggle('wide', innerWidth > innerHeight);
+wideCheck(); addEventListener('resize', wideCheck);
+// 안드로이드: 전체 화면 + 가로 고정이 된다. 아이폰 Safari는 막혀 있어서 직접 돌려야 한다
+async function lockLandscape() {
+  try { await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); return true; }
+  catch { return false; }
+}
+document.getElementById('lock').onclick = async e => { if (!(await lockLandscape())) e.target.textContent = '화면 회전 잠금을 풀고 돌려 주세요'; };
+
+const controls = new OrbitControls(ortho, canvas);
+controls.target.set(1, 0, -2); ortho.zoom = 1.1; ortho.updateProjectionMatrix(); controls.enableDamping = true;
+controls.enablePan = true; controls.screenSpacePanning = false;     // 두 손가락으로 마당 위를 밀어 옮김
+controls.minPolarAngle = .45; controls.maxPolarAngle = 1.2;
+controls.minZoom = 1; controls.maxZoom = 5;
+controls.update();
+
+scene.add(new THREE.HemisphereLight(0xfff4e6, 0xb7a48d, 1.5));
+const sun = new THREE.DirectionalLight(0xfff0d8, 2.3);
+sun.position.set(14, 24, 9); sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+Object.assign(sun.shadow.camera, { left:-19, right:19, top:19, bottom:-19, near:1, far:70 });
+sun.shadow.bias = -.0006;
+scene.add(sun);
+const fog = new THREE.Fog(0xE4ECF2, 22, 70);
+
+const hanok = buildHanok(scene);
+const space = hanok.space;
+
+// ---- 아이들: 겁쟁이 개 둘, 아기 고양이 셋 ----
+const SPECS = [
+  breedSpec('jindo',        { name:'백구',   pos:[-2, 3] }),
+  breedSpec('shiba',        { name:'콩이',   pos:[3, 1] }),                                   // 고집쟁이
+  breedSpec('bordercollie', { name:'보리',   pos:[1, -3] }),                                  // 똑똑이
+  breedSpec('corgi',        { name:'버터',   pos:[-4, -1], traits:['active', 'prankster'] }),
+  breedSpec('mix',          { name:'먹물',   pos:[4, 4], c1:'#3B3A40', c2:'#55535A', c3:'#2A292E', traits:['shy', 'mellow'] }),   // 겁 많고 조용한 아이
+  breedSpec('chihuahua',    { name:'쪼꼬',   pos:[-1, 6] }),                                  // 겁쟁이·수다쟁이
+  breedSpec('ksh_tuxedo',   { name:'오레오', pos:[-6, 2] }),
+  breedSpec('ksh_cheese',   { name:'호박',   pos:[5, -2], age:'baby' }),
+  breedSpec('ksh_mackerel', { name:'고등어', pos:[-3, -3], age:'baby' }),
+  breedSpec('ksh_calico',   { name:'삼순',   pos:[2, 7], age:'baby' }),
+].map(s => ({ ...s, id:'hanok_' + s.name }));
+// ---- 비율 기준 (docs/아이디어.md 10번) ----
+// 한옥은 실제의 0.85배로 지었다 (담장 1.7 = 실제 약 2m). 그래서 1m = 0.85칸.
+// 사람은 레고처럼 작고 귀엽게 키 1.45m(1인칭 눈 1.45m) — 마인크래프트처럼 사람 대비 보통 개 ≈ 0.47배. 아이들 머리 꼭대기 높이는 실제보다 조금 크게:
+//   개 아주 작음 0.5m · 작음 0.6m · 보통 0.73m · 큼 0.85m (다리 짧은 견종 ×0.88), 고양이 0.62m, 아기 ×0.78  (귀·꼬리 끝까지 잰 높이)
+const M = .85;
+const HUMAN = 1.45, EYE = 1.45 * M, EYE_CROUCH = 1.0 * M;
+function targetTop(spec) {
+  let m = spec.kind === 'cat' ? .62 : ({ xs:.5, s:.6, m:.73, l:.85 }[spec.size] || .68) * (spec.legs === 'short' ? .88 : 1);
+  if (spec.age === 'baby') m *= .78;
+  return m * M;
+}
+const pets = SPECS.map((s, i) => {
+  const p = makePet(s, i * 1.7);
+  const top = new THREE.Box3().setFromObject(p.root).max.y;
+  const k = targetTop(s) / top;
+  p.root.scale.setScalar(k); p.k = k; p.speed *= Math.sqrt(k) * 1.1;   // 작으면 걸음도 조금 느리게
+  p.root.position.set(s.pos[0], 0, s.pos[1]);
+  return p;
+});
+const topOf = p => (p.airY ?? 0) + targetTop(p.spec);
+const needs = createNeeds(pets);
+const eye = new THREE.Object3D();                       // 아이들이 '보호자'로 보는 자리 (1인칭이면 나)
+const behavior = createBehavior(space, eye, needs);
+const petMeshes = [];
+pets.forEach(p => { scene.add(p.root); petMeshes.push(...p.meshes); });
+
+// ---- 처마 밑에 숨기: 겁쟁이 개, 아기 고양이 ----
+const isHider = p => p.spec.traits.includes('shy') || (p.spec.kind === 'cat' && p.spec.age === 'baby');
+const spots = hanok.hideSpots;
+function lineFree(p, t) {
+  const P = p.root.position, n = Math.ceil(Math.hypot(t.x - P.x, t.z - P.z) / .2);
+  for (let i = 1; i <= n; i++) if (space.blocked(P.x + (t.x - P.x) * i / n, P.z + (t.z - P.z) * i / n, p.rad * .9)) return false;
+  return true;
+}
+function goHide(p, run) {
+  const free = spots.filter(s => !s.by).sort((a, b) => Math.hypot(a.x - p.root.position.x, a.z - p.root.position.z) - Math.hypot(b.x - p.root.position.x, b.z - p.root.position.z));
+  const s = free.slice(0, 3).find(s => lineFree(p, s));
+  if (!s) return false;
+  s.by = p; p.hide = s; p.hidden = false;
+  p.mode = run ? 'run' : 'walk'; p.path = [{ x:s.x, z:s.z }]; p.target = p.path[0]; p.after = null; p.t = 0;
+  return true;
+}
+function unhide(p) { if (p.hide) p.hide.by = null; p.hide = null; p.hidden = false; }
+function updateHiders(dt) {
+  for (const p of pets) {
+    if (!p.rad || !isHider(p) || p.airY != null || p.perchSpot || p.play) continue;
+    if (p.hide) {
+      const d = Math.hypot(p.hide.x - p.root.position.x, p.hide.z - p.root.position.z);
+      if (!p.hidden && p.mode !== 'walk' && p.mode !== 'run') {
+        if (d < .3) {             // 도착: 마당 쪽을 보고 웅크림 (아기 고양이는 그대로 낮잠)
+          p.hidden = true; p.root.rotation.y = p.hide.face; p.t = 0;
+          p.mode = p.spec.kind === 'cat' && Math.random() < .5 ? 'sleep' : 'lie'; p.dur = rand(14, 30);
+        } else unhide(p);
+      } else if (p.hidden && p.mode !== 'lie' && p.mode !== 'sleep') unhide(p);   // 시간이 지나 다시 나옴 (누르면 반응하고 나옴)
+      continue;
+    }
+    // 다가오면 겁쟁이 개는 처마 밑으로 쪼르르 (1인칭일 때)
+    const near = fpMode && Math.hypot(me.x - p.root.position.x, me.z - p.root.position.z) < 2.2;
+    if (near && p.spec.kind === 'dog' && (p.mode === 'walk' || p.mode === 'idle' || p.mode === 'sit') && Math.random() < dt * 1.5) { goHide(p, true); continue; }
+    if ((p.mode === 'idle' || p.mode === 'sit') && Math.random() < dt * .06) goHide(p, false);
+  }
+}
+
+// ---- 하트·말풍선 ----
+const heartTex = canvasTex(g => {
+  g.fillStyle = '#F2627A'; g.strokeStyle = '#3A3340'; g.lineWidth = 6;
+  g.beginPath(); g.moveTo(64, 104); g.bezierCurveTo(10, 66, 18, 18, 64, 40); g.bezierCurveTo(110, 18, 118, 66, 64, 104); g.fill(); g.stroke();
+});
+const floaters = [], bubbleTex = {};
+function float(p, map, size, delay = 0, life = 1.2) {
+  const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent:true, depthTest:false, opacity:0 }));
+  spr.scale.set(size[0], size[1], 1);
+  spr.position.copy(p.root.position).add(new THREE.Vector3((Math.random() - .5) * .3, topOf(p) + .25, 0));
+  spr.position.y = p.root.position.y + topOf(p) + .25;
+  if (p.airY != null) spr.position.y += p.airY;
+  scene.add(spr); floaters.push({ spr, t:-delay, life });
+}
+const bubble = text => bubbleTex[text] || (bubbleTex[text] = canvasTex((g, s) => {
+  g.fillStyle = '#FFFFFF'; g.strokeStyle = '#3A3340'; g.lineWidth = 5;
+  g.beginPath(); g.roundRect(14, 40, s - 28, 120, 40); g.moveTo(110, 158); g.lineTo(128, 196); g.lineTo(146, 158); g.fill(); g.stroke();
+  g.fillStyle = '#FFFFFF'; g.fillRect(108, 150, 40, 12);
+  g.fillStyle = '#3A3340'; g.font = '700 56px Pretendard, sans-serif'; g.textAlign = 'center'; g.fillText(text, s / 2, 118);
+}, 256));
+function showFx(p, fx) {
+  if (!fx) return;
+  for (let i = 0; i < fx.hearts; i++) float(p, heartTex, [.32, .32], i * .25);
+  if (fx.bubble) float(p, bubble(fx.bubble), [.8, .8], 0, 1.8);
+}
+
+// ---- 나: 1인칭 (위치·시선) + 구경 모드에서 보이는 큐브 사람 ----
+const me = { x:0, z:11.6, y:0, yaw:0, pitch:-.28, eyeH:1.36, bob:0, pat:0, lookAt:-9 };
+// 나 = 여자 캐릭터 (samples/girl.js, 레고 같은 큐브 비율). 위에서 보기에서 보이고, 1인칭에선 숨김
+const girl = makeGirl(), avatar = girl.root;
+avatar.scale.setScalar(HUMAN * M / GIRL_HEIGHT);
+scene.add(avatar);
+// 화면 아래에 보이는 내 손 (항상 맨 앞에 그림)
+const hands = new THREE.Group(); fp.add(hands);
+const handParts = [];
+function makeHand(s) {
+  const g = new THREE.Group();
+  const sleeve = new THREE.Mesh(new THREE.BoxGeometry(.13, .13, .34), new THREE.MeshLambertMaterial({ color:'#F2B5A0', depthTest:false }));
+  const hand = new THREE.Mesh(new THREE.BoxGeometry(.12, .1, .13), new THREE.MeshLambertMaterial({ color:'#F6D7BE', depthTest:false }));
+  hand.position.z = -.22; g.add(sleeve, hand);
+  [sleeve, hand].forEach(m => { m.renderOrder = 10; handParts.push(m); });
+  g.scale.setScalar(.8);
+  g.position.set(s * .17, -.44, -.55); g.rotation.set(.15, s * -.12, 0); hands.add(g);
+  return g;
+}
+const handL = makeHand(-1), handR = makeHand(1);
+
+// ---- 입력 ----
+const keys = new Set();
+addEventListener('keydown', e => {
+  keys.add(e.code);
+  if (e.code === 'KeyE' && !e.repeat && fpMode) play.act(true, pat);
+  if (e.code === 'KeyQ') play.letGo();
+  const n = +e.code.replace('Digit', ''); if (n >= 1 && n <= TOOLS.length && fpMode) pickTool(TOOLS[n - 1].id);
+  if (e.code.startsWith('Arrow') || e.code === 'Space') e.preventDefault();
+});
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'KeyE') play.act(false); });
+addEventListener('blur', () => keys.clear());
+const joy = { x:0, y:0, id:null }, joyEl = document.getElementById('joy'), knob = joyEl.firstElementChild;
+function joyMove(e) {
+  const r = joyEl.getBoundingClientRect(), R = r.width / 2 - 14;
+  let dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+  const L = Math.hypot(dx, dy); if (L > R) { dx *= R / L; dy *= R / L; }
+  knob.style.transform = `translate(${dx}px, ${dy}px)`; joy.x = dx / R; joy.y = -dy / R;
+}
+joyEl.addEventListener('pointerdown', e => { joy.id = e.pointerId; try { joyEl.setPointerCapture(e.pointerId); } catch {} joyMove(e); });
+joyEl.addEventListener('pointermove', e => { if (e.pointerId === joy.id) joyMove(e); });
+const joyEnd = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+joyEl.addEventListener('pointerup', joyEnd); joyEl.addEventListener('pointercancel', joyEnd);
+
+// 두 손가락: 오므리면 시야 넓게, 벌리면 좁게 (1인칭)
+const touches = new Map();
+let pinch = null;
+canvas.addEventListener('pointerdown', e => {
+  touches.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (touches.size === 2) { const [a, b] = [...touches.values()]; pinch = { d:Math.hypot(a.x - b.x, a.y - b.y), k:fovK }; look = null; }
+});
+addEventListener('pointermove', e => {
+  if (!touches.has(e.pointerId)) return;
+  touches.set(e.pointerId, { x:e.clientX, y:e.clientY });
+  if (pinch && fpMode && touches.size === 2) {
+    const [a, b] = [...touches.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+    fovK = clampF(pinch.k * pinch.d / Math.max(d, 1), .7, 1.25); setFov();
+  }
+});
+const touchEnd = e => { touches.delete(e.pointerId); if (touches.size < 2) pinch = null; };
+addEventListener('pointerup', touchEnd); addEventListener('pointercancel', touchEnd);
+
+// 화면 끌기 = 둘러보기 (1인칭). 손가락 하나만 따라간다
+let look = null;
+canvas.addEventListener('pointerdown', e => {
+  if (look || pinch) return;
+  look = { id:e.pointerId, x:e.clientX, y:e.clientY, sx:e.clientX, sy:e.clientY };
+});
+addEventListener('pointermove', e => {
+  if (!look || e.pointerId !== look.id || pinch) return;
+  if (fpMode && play.tugging) { if (e.clientY - look.y > 2) play.pullImpulse(); look.x = e.clientX; look.y = e.clientY; return; }   // 터그 중엔 아래로 끌면 당기기
+  if (fpMode) {
+    const k = 3.4 / Math.max(innerWidth, 320);
+    me.yaw -= (e.clientX - look.x) * k; me.lookAt = clock.elapsedTime; me.pitch = THREE.MathUtils.clamp(me.pitch - (e.clientY - look.y) * k, -1.1, .9);
+  }
+  look.x = e.clientX; look.y = e.clientY;
+});
+const lookEnd = e => {
+  if (!look || e.pointerId !== look.id) return;
+  if (Math.hypot(e.clientX - look.sx, e.clientY - look.sy) < 8 && e.target === canvas && play.tool === 'hand') { const p = petAt(e); if (p) pat(p); }   // 톡 = 쓰다듬기
+  look = null;
+};
+addEventListener('pointerup', lookEnd); addEventListener('pointercancel', lookEnd);
+
+// ---- 쓰다듬기 ----
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
+function petAt(e) {
+  ndc.set(e.clientX / innerWidth * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
+  ray.setFromCamera(ndc, fpMode ? fp : ortho);
+  const hit = ray.intersectObjects(petMeshes, false)[0];
+  if (!hit) return null;
+  const p = hit.object.userData.pet;
+  return !fpMode || Math.hypot(p.root.position.x - me.x, p.root.position.z - me.z) < 3 ? p : null;   // 1인칭은 손 닿는 거리만
+}
+function pat(p) {
+  if (fpMode) me.pat = .6;
+  showFx(p, behavior.cheer(p));
+}
+let nearPet = null;
+const play = createFpPlay({ scene, fp, me, pets, space, hanok, behavior, needs, showFx, M, topOf, getNear:() => nearPet });
+const tag = document.getElementById('tag'), patBtn = document.getElementById('pat'), patName = patBtn.querySelector('small');
+const letBtn = document.getElementById('let'), toolsEl = document.getElementById('tools'), patLabel = patBtn.querySelector('span');
+patBtn.addEventListener('pointerdown', e => { e.preventDefault(); play.act(true, pat); patBtn.classList.add('hold'); });
+const patUp = () => { play.act(false); patBtn.classList.remove('hold'); };
+patBtn.addEventListener('pointerup', patUp); patBtn.addEventListener('pointercancel', patUp); patBtn.addEventListener('pointerleave', patUp);
+patBtn.addEventListener('contextmenu', e => e.preventDefault());
+letBtn.addEventListener('click', () => play.letGo());
+// 도구 아이콘 — 24칸 격자, 2px 둥근 선 (직접 그림)
+const ICON = {
+  hand:'<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10V4a1.5 1.5 0 0 1 3 0v6"/><path d="M14 10V5.5a1.5 1.5 0 0 1 3 0V12"/><path d="M17 9.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1.5a6 6 0 0 1-4.6-2.2L4 15.5a1.6 1.6 0 0 1 2.4-2.1L8 15"/>',
+  ball:'<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6a9 9 0 0 1 0 12.8"/><path d="M18.4 5.6a9 9 0 0 0 0 12.8"/>',
+  disc:'<ellipse cx="12" cy="12.5" rx="9.5" ry="4.5"/><ellipse cx="12" cy="11.5" rx="5" ry="2"/><path d="M2.5 12.5v1.2c0 2.5 4.3 4.5 9.5 4.5s9.5-2 9.5-4.5v-1.2"/>',
+  tug:'<path d="M6 18c2-2 2-4 4-6s4-2 6-4"/><path d="M7.5 19.5c2-2 2-4 4-6s4-2 6-4" opacity=".55"/><rect x="2.5" y="16.5" width="5" height="5" rx="1.5" transform="rotate(-45 5 19)"/><rect x="16.5" y="2.5" width="5" height="5" rx="1.5" transform="rotate(-45 19 5)"/>',
+};
+// 큰 버튼 가운데에서 반지름 118px, 왼쪽 위(115°)부터 왼쪽(200°)까지 부채꼴 (가방 버튼과 안 겹치게)
+TOOLS.forEach((t, i) => {
+  const b = document.createElement('button'); b.dataset.id = t.id; b.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[t.id]}</svg>${t.name}`;
+  const a = (115 + i * 85 / (TOOLS.length - 1)) * Math.PI / 180;
+  b.style.setProperty('--dx', `${Math.cos(a) * 118}px`); b.style.setProperty('--dy', `${-Math.sin(a) * 118}px`); b.style.setProperty('--i', i);
+  b.addEventListener('click', () => { pickTool(t.id); setOpen(false); }); toolsEl.appendChild(b);
+});
+const bagBtn = document.getElementById('bag'), bagNow = bagBtn.querySelector('i');
+function setOpen(on) { document.body.classList.toggle('open', on); bagBtn.setAttribute('aria-expanded', on); }
+bagBtn.addEventListener('click', () => setOpen(!document.body.classList.contains('open')));
+canvas.addEventListener('pointerdown', () => setOpen(false));
+function pickTool(id) {
+  play.setTool(id);
+  bagNow.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON[id]}</svg>`;
+  toolsEl.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id));
+}
+
+// ---- 모드 ----
+const modeBtn = document.getElementById('mode');
+let fpMode = params.has('fp');
+function setMode(on) {
+  fpMode = on;
+  document.body.classList.toggle('fp', on); document.body.classList.remove('open');
+  controls.enabled = !on;
+  scene.fog = on ? fog : null;
+  avatar.visible = !on; hanok.backdrop.visible = on;
+  modeBtn.textContent = on ? '위에서 보기' : '들어가 보기';
+}
+modeBtn.onclick = () => setMode(!fpMode);
+toolsEl.querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', i === 0));
+bagNow.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICON.hand}</svg>`;
+canvas.addEventListener('wheel', e => { if (!fpMode) return; e.preventDefault(); fovK = clampF(fovK * (1 + e.deltaY * .001), .7, 1.25); setFov(); }, { passive:false });
+
+// ---- 걷기 ----
+const clampV = THREE.MathUtils.clamp;
+function walk(dt) {
+  let ix = joy.x, iy = joy.y;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) iy += 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) iy -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) ix += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) ix -= 1;
+  const L = Math.hypot(ix, iy);
+  let speed = 0;
+  if (fpMode && L > .08) {
+    const k = Math.min(1, L); ix /= L; iy /= L;
+    const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw), rx = Math.cos(me.yaw), rz = -Math.sin(me.yaw);
+    const dx = fx * iy + rx * ix, dz = fz * iy + rz * ix;
+    speed = 2.4 * k;   // 사람 걸음 (약 1.4m/s × 0.85 × 조금 빠르게)
+    const R = .3, nx = me.x + dx * speed * dt, nz = me.z + dz * speed * dt;
+    if (!hanok.meBlocked(nx, me.z, R)) me.x = nx;
+    if (!hanok.meBlocked(me.x, nz, R)) me.z = nz;
+  }
+  // 아이들과 겹치지 않게 내가 비켜 선다 (걷는 아이는 살짝 밀림)
+  for (const p of pets) {
+    if (!p.rad || p.airY != null) continue;
+    const P = p.root.position, ddx = P.x - me.x, ddz = P.z - me.z, d = Math.hypot(ddx, ddz), min = p.rad + .45;   // 팔 뻗으면 닿을 거리
+    if (d >= min || d < 1e-4) continue;
+    const push = min - d, ux = ddx / d, uz = ddz / d;
+    if (!hanok.meBlocked(me.x - ux * push * .6, me.z - uz * push * .6, .3)) { me.x -= ux * push * .6; me.z -= uz * push * .6; }
+    const px = P.x + ux * push * .4, pz = P.z + uz * push * .4;
+    if (!space.blocked(px, pz, p.rad * .9)) { P.x = px; P.z = pz; }
+  }
+  me.y += (hanok.meHeight(me.x, me.z) - me.y) * Math.min(1, dt * 10);
+  // 나는 사람 — 1인칭은 아이들보다 확실히 높은 곳에서 내려다본다: 서면 2.3, 멈춰 서서 아이 앞이면 살짝 쪼그려 1.95 (큐브 아이들이 머리가 커서 실제보다 높게 잡음)
+  const crouch = nearPet && Math.hypot(nearPet.root.position.x - me.x, nearPet.root.position.z - me.z) < 1.3 && nearPet.airY == null && speed < .1;   // 걸으면서 스칠 땐 안 앉음
+  // 마루 위에선 처마에 머리가 닿지 않게 낮춘다
+  const onFloor = me.y > .7, eyeWant = crouch ? EYE_CROUCH : EYE;   // 마루 위도 같은 키 (처마 밑 2.1칸 여유)
+  me.eyeH += (eyeWant - me.eyeH) * Math.min(1, dt * 4);
+  // 시선 도우미 (끌어서 둘러본 직후 1.5초는 손대지 않음)
+  // 아이가 가까우면 그 아이 몸통 쪽으로 고개를 숙이고, 걸을 땐 살짝 아래(-0.15)로 천천히 돌아온다 — 발밑 아이가 화면 밖으로 빠지지 않게
+  if (fpMode && clock.elapsedTime - me.lookAt > 1.5) {
+    let want = null;
+    if (nearPet) {
+      const P = nearPet.root.position, d = Math.hypot(P.x - me.x, P.z - me.z);
+      const ty = P.y + topOf(nearPet) * .6;
+      want = Math.atan2(ty - (me.y + me.eyeH), Math.max(d, .3) + .3) + .02;
+    } else if (speed > .1) want = -.22;
+    if (want != null) me.pitch += (clampV(want, -1.1, .9) - me.pitch) * Math.min(1, dt * 2.2);
+  }
+  me.bob += dt * speed * 3.2;
+  const bobY = speed > .1 ? Math.abs(Math.sin(me.bob)) * .04 : 0;
+  // 시점은 몸보다 반 걸음 뒤 (보이지 않는 어깨 너머) — 앞이 한 걸음 멀리 보여서 덜 답답하다. 벽에 막히면 그만큼 당긴다
+  let back = .3;
+  while (back > 0 && hanok.meBlocked(me.x + Math.sin(me.yaw) * back, me.z + Math.cos(me.yaw) * back, .12)) back -= .1;
+  fp.position.set(me.x + Math.sin(me.yaw) * back, me.y + me.eyeH + bobY, me.z + Math.cos(me.yaw) * back);
+  fp.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
+  // 손: 걸을 때 살랑, 쓰다듬을 때 오른손이 앞으로 뻗어 토닥토닥
+  const sw = speed > .1 ? Math.sin(me.bob) * .03 : 0;
+  const hx = fp.aspect < 1 ? .2 : .3;   // 손은 아래 가장자리에 살짝만 — 아이를 가리지 않게
+  handL.position.set(-hx, -.44 + sw, -.55);
+  if (me.pat > 0) { handR.position.set(.06, -.3 + Math.abs(Math.sin(me.pat * 22)) * .05, -.66); handR.rotation.x = -.2; }
+  else { handR.position.set(hx, -.44 - sw, -.55); handR.rotation.x = .15; }
+  hands.visible = me.pat > 0;   // 손은 쓰다듬을 때만 — 평소엔 화면을 가리지 않게
+  handL.visible = false;
+  me.pat = Math.max(0, me.pat - dt);
+  avatar.position.set(me.x, me.y, me.z); avatar.rotation.y = me.yaw + Math.PI;
+  animateGirl(girl, dt, speed, clock.elapsedTime);
+}
+
+// 가장 가까운 아이 (2.2 안쪽, 앞쪽에 있는 아이 우선) → 이름표 + 쓰다듬기 버튼
+const proj = new THREE.Vector3();
+function updateNear() {
+  nearPet = null;
+  if (fpMode) {
+    let best = 1e9;
+    const fx = -Math.sin(me.yaw), fz = -Math.cos(me.yaw);
+    for (const p of pets) {
+      const dx = p.root.position.x - me.x, dz = p.root.position.z - me.z, d = Math.hypot(dx, dz);
+      if (d > 1.8) continue;
+      const front = (dx * fx + dz * fz) / (d || 1);           // 1 = 정면
+      if (front < .2) continue;                                 // 등 뒤나 옆에 있는 아이는 안 잡음 (화면에 안 보이니까)
+      const score = d - front * .8;
+      if (score < best) { best = score; nearPet = p; }
+    }
+  }
+  const st = fpMode ? play.actionState() : null;
+  patBtn.hidden = !st; letBtn.hidden = !(st && st.second);
+  if (st) { if (patLabel.textContent !== st.label) patLabel.textContent = st.label; if (patName.textContent !== st.sub) patName.textContent = st.sub; }
+  tag.hidden = !nearPet;
+  if (!nearPet) return;
+  if (tag.textContent !== nearPet.spec.name) tag.textContent = nearPet.spec.name;
+  proj.copy(nearPet.root.position); proj.y += topOf(nearPet) + .12;
+  proj.project(fp);
+  tag.hidden = proj.z > 1;
+  tag.style.left = `${(proj.x + 1) / 2 * innerWidth}px`; tag.style.top = `${(1 - proj.y) / 2 * innerHeight}px`;
+}
+
+// ---- 매 프레임 ----
+const clock = new THREE.Clock();
+setMode(fpMode);
+function frame(fixed) {
+  const dt = fixed || Math.min(clock.getDelta(), .05);
+  if (fixed) clock.elapsedTime += fixed;
+  const time = clock.elapsedTime;
+  walk(dt);
+  eye.position.copy(fpMode ? fp.position : ortho.position);
+  updateHiders(dt);
+  pets.forEach(p => {
+    needs.tick(p, dt); showFx(p, behavior.update(p, dt, time));
+    if (p.rad && !p.radK) { p.rad *= p.k; p.radK = true; }   // behavior가 정한 몸 반지름도 줄인 크기에 맞춤
+  });
+  behavior.separate(pets);
+  play.update(dt, time);
+  for (let i = floaters.length - 1; i >= 0; i--) {
+    const f = floaters[i]; f.t += dt;
+    if (f.t < 0) continue;
+    f.spr.position.y += dt * .8; f.spr.material.opacity = 1 - f.t / f.life;
+    if (f.t > f.life) { scene.remove(f.spr); f.spr.material.dispose(); floaters.splice(i, 1); }
+  }
+  if (!fpMode) controls.update();
+  updateNear();
+  renderer.render(scene, fpMode ? fp : ortho);
+}
+renderer.setAnimationLoop(() => frame());
+if (params.has('debug')) Object.assign(window, { __ortho:ortho, __controls:controls, __me:me, __pets:pets, __keys:keys, __setMode:setMode, __play:play, __pickTool:id => pickTool(id), __needs2:needs, __spots:spots, __step:n => { for (let i = 0; i < n; i++) frame(1 / 30); },
+  __info:() => ({ drawCalls:renderer.info.render.calls, tris:renderer.info.render.triangles, baked:hanok.drawCalls }) });
+</script>
+<script>
+  if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+</script>
+</body>
+</html>
